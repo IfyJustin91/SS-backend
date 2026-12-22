@@ -32,8 +32,7 @@ import {
 } from "../lib/settlement-events";
 import type { PaymentDistributorContractService } from "./stellar/payment-distributor-contract.service";
 import type { NotificationService } from "./notification.service";
-import type { IssuerReputationService } from "./issuer-reputation.service";
-import {
+import type { IssuerReputationService } from "./issuer-reputation.service";import {
   recordSettlementCompleted,
   recordSettlementFailed,
   recordSettlementStarted,
@@ -71,7 +70,6 @@ export function isSystemSettlementActor(actorWallet: string | null | undefined):
     actorWallet === SYSTEM_SETTLEMENT_ACTOR || actorWallet.startsWith(`${SYSTEM_SETTLEMENT_ACTOR}:`)
   );
 }
-
 export interface SettleInvoiceInput {
   invoiceId: string;
   proceeds: string;
@@ -781,7 +779,6 @@ export class SettlementService {
       } catch {
         invoice = await manager.findOne(Invoice, { where: { id: input.invoiceId } });
       }
-
       if (!invoice) {
         throw new ServiceError("INVOICE_NOT_FOUND", "Invoice not found", 404);
       }

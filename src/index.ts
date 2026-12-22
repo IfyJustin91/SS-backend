@@ -94,6 +94,16 @@ export async function bootstrap(): Promise<{
 
   const metricsRegistry = new MetricsRegistry();
 
+  function parsePositiveIntegerEnv(name: string, defaultValue: number): number {
+    const configured = process.env[name];
+    if (configured === undefined || configured.trim() === "") return defaultValue;
+    const value = Number(configured);
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw new Error(`${name} must be a positive safe integer`);
+    }
+    return value;
+  }
+
   const authService = createAuthService(dataSource, config, logger, metricsRegistry);
   const notificationService = createNotificationService(dataSource);
   const ipfsService = createIPFSService(config.ipfs, logger);
@@ -400,11 +410,6 @@ export async function bootstrap(): Promise<{
   const server = app.listen(config.port, () => {
     logger.info("Server running", { port: config.port });
   });
-  server.on("close", () => {
-    eventIndexer?.stop();
-    clearInterval(reconciliationTimer);
-    clearInterval(depthSweep);
-  });
 
   // Settlement outcomes for notification dispatch; the state machine effects
   // above already notify sellers and investors of each status change.
@@ -436,11 +441,7 @@ export async function bootstrap(): Promise<{
   // ---- Start settlement worker cron (hourly) ----
   settlementWorker.start("0 * * * *");
 
-  // All deployed Soroban contracts whose events feed the indexer. The
-  // read-model projections (creator key, ACL, curve migration, atomic swap,
-  // royalty, dividend) dispatch by event topic rather than contract id, so
-  // their events are only ever seen if the contract that emits them is
-  // actually polled here.
+  // All deployed Soroban contracts whose events feed the indexer.
   const sorobanEventContractIds = Array.from(
     new Set(
       [
@@ -473,15 +474,6 @@ export async function bootstrap(): Promise<{
     eventIndexer.start(config.sorobanIndexer.intervalMs);
   }
 
-  function parsePositiveIntegerEnv(name: string, defaultValue: number): number {
-    const configured = process.env[name];
-    if (configured === undefined || configured.trim() === "") return defaultValue;
-    const value = Number(configured);
-    if (!Number.isSafeInteger(value) || value <= 0) {
-      throw new Error(`${name} must be a positive safe integer`);
-    }
-    return value;
-  }
   pendingStellarConfirmationWorker?.start();
 
   server.on("close", () => {
@@ -490,6 +482,8 @@ export async function bootstrap(): Promise<{
     if (eventIndexer) {
       eventIndexer.stop();
     }
+    clearInterval(reconciliationTimer);
+    clearInterval(depthSweep);
     void maturityWorker.stop();
     snapshotScheduler.stop();
     subscriptionExpiryScheduler.stop();
@@ -499,6 +493,43 @@ export async function bootstrap(): Promise<{
       void pendingStellarConfirmationWorker.stop();
     }
   });
+
+  let shuttingDown = false;
+  const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info("Received shutdown signal; draining HTTP server.", { signal });
+
+    const forceShutdown = setTimeout(() => {
+      logger.error("HTTP server drain timed out; forcing shutdown.", {
+        timeout_ms: config.http.shutdownTimeoutMs,
+      });
+      server.closeAllConnections();
+    }, config.http.shutdownTimeoutMs);
+    forceShutdown.unref();
+
+    server.close(async (error) => {
+      clearTimeout(forceShutdown);
+      if (error) {
+        logger.error("Failed to close HTTP server cleanly.", { error });
+        process.exitCode = 1;
+      }
+
+      try {
+        await maturityWorker.stop();
+        if (dataSource.isInitialized) await dataSource.destroy();
+        logger.info("Application shutdown complete.");
+      } catch (shutdownError) {
+        logger.error("Failed to close application resources.", {
+          error: shutdownError instanceof Error ? shutdownError.message : String(shutdownError),
+        });
+        process.exitCode = 1;
+      }
+    });
+  };
+
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("SIGINT", () => void shutdown("SIGINT"));
 
   return { server, settlementEvents };
 }

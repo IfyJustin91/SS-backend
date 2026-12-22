@@ -25,7 +25,7 @@ function escapeLabelValue(value: string): string {
 
 function buildLabelSet(labels: RequestMetricLabels): string {
   return `method="${escapeLabelValue(labels.method)}",route="${escapeLabelValue(
-    labels.route
+    labels.route,
   )}",status_class="${escapeLabelValue(labels.statusClass)}"`;
 }
 
@@ -33,9 +33,7 @@ function buildMetricKey(labels: RequestMetricLabels): string {
   return `${labels.method}|${labels.route}|${labels.statusClass}`;
 }
 
-const SETTLEMENT_LATENCY_BUCKETS_SECONDS = [
-  1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200, 21600, 86400,
-];
+const SETTLEMENT_LATENCY_BUCKETS_SECONDS = [1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200, 21600, 86400];
 
 export type SettlementStage = "pending" | "in_progress";
 export type SettlementOutcome = "completed" | "failed";
@@ -66,7 +64,7 @@ class SecondsHistogram {
     lines.push(
       `${name}_bucket{le="+Inf"} ${this.count}`,
       `${name}_sum ${this.sum}`,
-      `${name}_count ${this.count}`
+      `${name}_count ${this.count}`,
     );
     return lines;
   }
@@ -78,6 +76,7 @@ export class MetricsRegistry {
   setDepthSnapshotLagSeconds(seconds: number): void {
     this.depthSnapshotLagSeconds = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
   }
+
   private readonly requestCounters = new Map<string, CounterMetric>();
   private readonly requestDurationHistograms = new Map<string, HistogramMetric>();
   private readonly customCounters = new Map<string, number>();
@@ -158,13 +157,13 @@ export class MetricsRegistry {
 
     for (const metric of this.requestCounters.values()) {
       lines.push(
-        `stellarsettle_http_requests_total{${buildLabelSet(metric.labels)}} ${metric.value}`
+        `stellarsettle_http_requests_total{${buildLabelSet(metric.labels)}} ${metric.value}`,
       );
     }
 
     lines.push(
       "# HELP stellarsettle_http_request_duration_ms HTTP request duration in milliseconds.",
-      "# TYPE stellarsettle_http_request_duration_ms histogram"
+      "# TYPE stellarsettle_http_request_duration_ms histogram",
     );
 
     for (const metric of this.requestDurationHistograms.values()) {
@@ -174,17 +173,17 @@ export class MetricsRegistry {
         cumulativeCount += metric.bucketCounts[index];
         lines.push(
           `stellarsettle_http_request_duration_ms_bucket{${buildLabelSet(
-            metric.labels
-          )},le="${HTTP_DURATION_BUCKETS_MS[index]}"} ${cumulativeCount}`
+            metric.labels,
+          )},le="${HTTP_DURATION_BUCKETS_MS[index]}"} ${cumulativeCount}`,
         );
       }
 
       lines.push(
         `stellarsettle_http_request_duration_ms_bucket{${buildLabelSet(
-          metric.labels
+          metric.labels,
         )},le="+Inf"} ${metric.count}`,
         `stellarsettle_http_request_duration_ms_sum{${buildLabelSet(metric.labels)}} ${metric.sum}`,
-        `stellarsettle_http_request_duration_ms_count{${buildLabelSet(metric.labels)}} ${metric.count}`
+        `stellarsettle_http_request_duration_ms_count{${buildLabelSet(metric.labels)}} ${metric.count}`,
       );
     }
 
@@ -192,7 +191,7 @@ export class MetricsRegistry {
       lines.push(
         `# HELP ${key}_total Custom counter.`,
         `# TYPE ${key}_total counter`,
-        `${key}_total ${value}`
+        `${key}_total ${value}`,
       );
     }
 
@@ -201,7 +200,7 @@ export class MetricsRegistry {
     lines.push(
       "# HELP stellarsettle_process_uptime_seconds Process uptime in seconds.",
       "# TYPE stellarsettle_process_uptime_seconds gauge",
-      `stellarsettle_process_uptime_seconds ${process.uptime()}`
+      `stellarsettle_process_uptime_seconds ${process.uptime()}`,
     );
 
     return `${lines.join("\n")}\n`;
@@ -229,7 +228,7 @@ export class MetricsRegistry {
     ];
     for (const stage of SETTLEMENT_STAGES) {
       lines.push(
-        `stellarsettle_settlement_stage_count{stage="${stage}"} ${this.settlementStageCounts.get(stage) ?? 0}`
+        `stellarsettle_settlement_stage_count{stage="${stage}"} ${this.settlementStageCounts.get(stage) ?? 0}`,
       );
     }
 
@@ -238,11 +237,11 @@ export class MetricsRegistry {
       "# TYPE stellarsettle_settlement_oldest_pending_age_seconds gauge",
       `stellarsettle_settlement_oldest_pending_age_seconds ${this.settlementOldestPendingAgeSeconds}`,
       "# HELP stellarsettle_settlement_transitions_total Settlement flows reaching a terminal outcome.",
-      "# TYPE stellarsettle_settlement_transitions_total counter"
+      "# TYPE stellarsettle_settlement_transitions_total counter",
     );
     for (const outcome of SETTLEMENT_OUTCOMES) {
       lines.push(
-        `stellarsettle_settlement_transitions_total{outcome="${outcome}"} ${this.settlementOutcomeCounts.get(outcome) ?? 0}`
+        `stellarsettle_settlement_transitions_total{outcome="${outcome}"} ${this.settlementOutcomeCounts.get(outcome) ?? 0}`,
       );
     }
 
@@ -252,8 +251,8 @@ export class MetricsRegistry {
       `stellarsettle_settlement_retries_total ${this.settlementRetryCount}`,
       ...this.settlementQueueLatency.render(
         "stellarsettle_settlement_queue_latency_seconds",
-        "Seconds between a settlement's due date and the start of its processing."
-      )
+        "Seconds between a settlement's due date and the start of its processing.",
+      ),
     );
 
     return lines;

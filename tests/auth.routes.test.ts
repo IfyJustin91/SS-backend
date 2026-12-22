@@ -153,7 +153,6 @@ class InMemoryChallengeRepository implements ChallengeRepositoryContract {
     }
     return count;
   }
-
   async supersedeActive(stellarAddress: string, at: Date) {
     let count = 0;
     for (const challenge of this.challenges.values()) {
@@ -174,8 +173,7 @@ class InMemoryChallengeRepository implements ChallengeRepositoryContract {
       if (status === "expired" && !challenge.consumedAt && challenge.expiresAt <= now) count++;
     }
     return count;
-  }
-}
+  }}
 
 function createTestServer(challengeTtlMs = 60_000) {
   const userRepository = new InMemoryUserRepository();
