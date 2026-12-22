@@ -90,6 +90,7 @@ export interface InvoiceMaturityWorkerDependencies {
   events: SettlementEventSink;
   config: AppConfig["maturity"];
   logger: AppLogger;
+  isMaintenanceMode?: () => boolean;
   now?: () => Date;
   setIntervalFn?: typeof setInterval;
   clearIntervalFn?: typeof clearInterval;
@@ -97,6 +98,7 @@ export interface InvoiceMaturityWorkerDependencies {
 
 export class InvoiceMaturityWorker {
   private readonly logger: AppLogger;
+  private readonly isMaintenanceMode: () => boolean;
   private readonly now: () => Date;
   private readonly setIntervalFn: typeof setInterval;
   private readonly clearIntervalFn: typeof clearInterval;
@@ -105,6 +107,7 @@ export class InvoiceMaturityWorker {
 
   constructor(private readonly deps: InvoiceMaturityWorkerDependencies) {
     this.logger = deps.logger.child({ component: "invoice-maturity-worker" });
+    this.isMaintenanceMode = deps.isMaintenanceMode ?? (() => false);
     this.now = deps.now ?? (() => new Date());
     this.setIntervalFn = deps.setIntervalFn ?? setInterval;
     this.clearIntervalFn = deps.clearIntervalFn ?? clearInterval;
@@ -228,6 +231,11 @@ export class InvoiceMaturityWorker {
   }
 
   private async scheduleTick(): Promise<void> {
+    if (this.isMaintenanceMode()) {
+      this.logger.info("Skipping invoice maturity tick during maintenance mode.");
+      return;
+    }
+
     if (this.inFlightTick) {
       this.logger.warn("Skipping invoice maturity tick because one is already running.");
       return;
@@ -310,7 +318,8 @@ export function createInvoiceMaturityWorker(
   stateMachine: InvoiceStateMachine,
   events: SettlementEventSink,
   config: AppConfig["maturity"],
-  logger: AppLogger
+  logger: AppLogger,
+  isMaintenanceMode?: () => boolean
 ): InvoiceMaturityWorker {
   return new InvoiceMaturityWorker({
     repository: new TypeOrmMaturedInvoiceRepository(dataSource, stateMachine),
@@ -320,3 +329,6 @@ export function createInvoiceMaturityWorker(
     config,
     logger,
   });}
+    isMaintenanceMode,
+  });
+}
