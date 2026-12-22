@@ -32,6 +32,8 @@ import { createAdminAnalyticsTrendsRouter } from "./analytics-trends.routes";
 import { createAdminSettlementRouter } from "./settlement.routes";
 import { createAdminFeesRouter } from "./fees.routes";
 import { createWaitlistRouter } from "./waitlist.routes";
+import { createAuditLogsRouter } from "./audit-logs.routes";
+import { createAuditLogSearchService } from "@/services/audit-log-search.service";
 import { AppError, PublicAppError } from "@/utils/http-error";
 import { ServiceError } from "@/utils/service-error";
 import { logger } from "@/observability/logger";
@@ -381,6 +383,12 @@ export function createAdminRouter({
       createWaitlistRouter(_waitlistService, authService, _notificationService)
     );
   }
+
+  // ---- Audit log search and export (issue #909) ----
+  router.use(
+    "/audit-logs",
+    lazyRouter(() => createAuditLogsRouter(createAuditLogSearchService(dataSource))),
+  );
 
   return router;
 }
