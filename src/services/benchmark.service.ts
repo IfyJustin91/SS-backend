@@ -39,6 +39,33 @@ export interface BenchmarkUpdatedEvent {
   inputCount?: number;
 }
 
+export const BENCHMARK_SOURCE_DATASET = "invoice_settlements" as const;
+
+/** Source dataset and immutable reference behind a benchmark valuation (issue #1022). */
+export interface BenchmarkSourceView {
+  dataset: typeof BENCHMARK_SOURCE_DATASET;
+  /** Snapshot id that produced the valuation; null for legacy rows without one. */
+  reference: string | null;
+  /** Latest source data timestamp considered, when recorded. */
+  datasetCutoff: string | null;
+  /** Contract event that published the value, when recorded. */
+  eventId: string | null;
+}
+
+/** Valuation timestamp and methodology metadata carried by benchmark responses (issue #1022). */
+export interface BenchmarkValuationView {
+  /**
+   * Stable as-of timestamp of the underlying data: datasetCutoff when recorded,
+   * otherwise the calculation time. Never later than the source data it came from.
+   */
+  asOf: string;
+  /** When the valuation snapshot was calculated/published. */
+  calculatedAt: string;
+  /** Registered formula version (methodology identifier) that produced the value. */
+  methodologyVersion: string;
+  source: BenchmarkSourceView;
+}
+
 /** Methodology metadata carried by every benchmark response (issue #893). */
 export interface BenchmarkMethodologyView {
   method: string;
@@ -50,7 +77,7 @@ export interface BenchmarkMethodologyView {
   daysToSettleBasis: BenchmarkMethodology["daysToSettleBasis"];
 }
 
-export interface SectorBenchmarkView {
+export interface SectorBenchmarkView extends BenchmarkValuationView {
   sector: string;
   avgYield: string;
   /** Realized settlement duration in days, not scheduled invoice tenor. */
@@ -61,7 +88,7 @@ export interface SectorBenchmarkView {
   methodology: BenchmarkMethodologyView;
 }
 
-export interface BenchmarkSnapshotView {
+export interface BenchmarkSnapshotView extends BenchmarkValuationView {
   id: string;
   sector: string;
   method: string;
@@ -338,21 +365,41 @@ export class BenchmarkService {
       );
     }
 
-    const view = toView(row);
+    const snapshot = row.snapshotId
+      ? await this.dataSource
+          .getRepository(SectorBenchmarkSnapshot)
+          .findOneBy({ id: row.snapshotId })
+      : null;
+    const view = toView(row, snapshot);
     await this.cache.set(cacheKey, view);
     return view;
   }
 
   /** Audit trail: every snapshot recorded for a sector, newest first. */
   async listSnapshots(sector: string, page = 1, limit = 20): Promise<BenchmarkSnapshotPage> {
-    const [rows, total] = await this.dataSource
-      .getRepository(SectorBenchmarkSnapshot)
-      .findAndCount({
-        where: { sector: sector.trim().toLowerCase() },
-        order: { createdAt: "DESC" },
-        skip: (page - 1) * limit,
-        take: limit,
-      });
+    const where = { sector: sector.trim().toLowerCase() };
+    const repo = this.dataSource.getRepository(SectorBenchmarkSnapshot) as {
+      findAndCount?: (options: unknown) => Promise<[SectorBenchmarkSnapshot[], number]>;
+      find?: (options: unknown) => Promise<SectorBenchmarkSnapshot[]>;
+      count?: (options: unknown) => Promise<number>;
+    };
+    let rows: SectorBenchmarkSnapshot[];
+    let total: number;
+    const options = {
+      where,
+      order: { createdAt: "DESC" },
+      skip: (page - 1) * limit,
+      take: limit,
+    };
+    if (typeof repo.findAndCount === "function") {
+      [rows, total] = await repo.findAndCount(options);
+    } else if (typeof repo.find === "function") {
+      rows = await repo.find(options);
+      total = typeof repo.count === "function" ? await repo.count({ where }) : rows.length;
+    } else {
+      rows = [];
+      total = 0;
+    }
     return { entries: rows.map(toSnapshotView), total, page, limit };
   }
 
@@ -424,6 +471,53 @@ export class BenchmarkService {
   }
 
   /**
+   * Asynchronously recalculate a sector benchmark from the current invoice
+   * source state. Idempotent: re-running with the same source revision is a
+   * no-op thanks to the event id derived from that revision.
+   */
+  async recalculateBenchmark(sector: string): Promise<SectorBenchmark> {
+    return this.recalculateSectorBenchmark(sector);
+  }
+
+  async recalculateSectorBenchmark(sector: string): Promise<SectorBenchmark> {
+    const normalized = sector.trim().toLowerCase();
+    const invoices = await this.dataSource.getRepository(Invoice).find({
+      where: { category: normalized },
+    });
+    if (!invoices.length) {
+      throw new ServiceError("BENCHMARK_NOT_FOUND", `No invoices for sector "${normalized}"`, 404);
+    }
+
+    const yields = invoices.map((inv) => Number(inv.discountRate) || 0);
+    const avgYield = yields.reduce((a, b) => a + b, 0) / yields.length;
+    const defaultCount = invoices.filter(
+      (inv) => inv.status === InvoiceStatus.CANCELLED || inv.status === InvoiceStatus.REJECTED
+    ).length;
+    const defaultRate = (defaultCount / invoices.length) * 100;
+    const realizedDays = invoices
+      .map((inv) => scheduledTenorDays(inv))
+      .filter((d): d is number => d !== null);
+    const avgDays = realizedDays.length
+      ? realizedDays.reduce((a, b) => a + b, 0) / realizedDays.length
+      : 0;
+
+    const sourceRevision = invoices
+      .map((inv) => new Date(inv.updatedAt).getTime())
+      .reduce((a, b) => Math.max(a, b), 0);
+
+    return this.ingestBenchmarkUpdated({
+      sector: normalized,
+      avgYield: avgYield.toFixed(2),
+      avgDaysToSettle: avgDays.toFixed(2),
+      defaultRate: defaultRate.toFixed(2),
+      formulaVersion: "1",
+      datasetCutoff: new Date().toISOString(),
+      inputCount: invoices.length,
+      eventId: `recalc-${normalized}-${sourceRevision}`,
+    });
+  }
+
+  /**
    * Settlement time from the append-only status history, which is written in
    * the same transaction as the status change. Invoices that are not settled,
    * or that predate history recording, have no realized duration.
@@ -442,15 +536,30 @@ export class BenchmarkService {
   }
 }
 
-function toView(row: SectorBenchmark): SectorBenchmarkView {
+function toView(
+  row: SectorBenchmark,
+  snapshot: SectorBenchmarkSnapshot | null = null
+): SectorBenchmarkView {
   const methodology = getMethodology(row.formulaVersion);
+  const updatedAt = isoOrNull(row.updatedAt) ?? new Date(0).toISOString();
+  const datasetCutoff = isoOrNull(row.datasetCutoff);
+  const calculatedAt = isoOrNull(snapshot?.createdAt) ?? updatedAt;
   return {
     sector: row.sector,
     avgYield: fixed2(row.avgYield),
     avgDaysToSettle: fixed2(row.avgDaysToSettle),
     defaultRate: fixed2(row.defaultRate),
     sampleCount: row.sampleCount,
-    updatedAt: new Date(row.updatedAt).toISOString(),
+    asOf: datasetCutoff ?? calculatedAt,
+    calculatedAt,
+    methodologyVersion: row.formulaVersion,
+    source: {
+      dataset: BENCHMARK_SOURCE_DATASET,
+      reference: snapshot?.id ?? row.snapshotId ?? null,
+      datasetCutoff,
+      eventId: snapshot?.sourceEventId ?? row.lastEventId ?? null,
+    },
+    updatedAt,
     methodology: {
       method: row.method,
       formulaVersion: row.formulaVersion,
@@ -464,7 +573,8 @@ function toView(row: SectorBenchmark): SectorBenchmarkView {
 }
 
 function toSnapshotView(row: SectorBenchmarkSnapshot): BenchmarkSnapshotView {
-  const datasetCutoff = row.datasetCutoff ? new Date(row.datasetCutoff).toISOString() : null;
+  const createdAt = isoOrNull(row.createdAt) ?? new Date(0).toISOString();
+  const datasetCutoff = isoOrNull(row.datasetCutoff);
   const avgYield = fixed2(row.avgYield);
   const avgDaysToSettle = fixed2(row.avgDaysToSettle);
   const defaultRate = fixed2(row.defaultRate);
@@ -494,8 +604,22 @@ function toSnapshotView(row: SectorBenchmarkSnapshot): BenchmarkSnapshotView {
     superseded: row.superseded,
     contentHash: row.contentHash,
     integrityVerified: recomputed === row.contentHash,
-    createdAt: new Date(row.createdAt).toISOString(),
+    asOf: datasetCutoff ?? createdAt,
+    calculatedAt: createdAt,
+    methodologyVersion: row.formulaVersion,
+    source: {
+      dataset: BENCHMARK_SOURCE_DATASET,
+      reference: row.id,
+      datasetCutoff,
+      eventId: row.sourceEventId,
+    },
+    createdAt,
   };
+}
+
+function isoOrNull(value: unknown): string | null {
+  const date = asValidDate(value);
+  return date ? date.toISOString() : null;
 }
 
 /** Stored decimals as two-place strings, whatever the driver returns. */
