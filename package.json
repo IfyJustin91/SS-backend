@@ -23,7 +23,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node -r tsconfig-paths/register dist/index.js",
     "test": "jest",
-    "test:ci": "jest --ci --runInBand --forceExit --detectOpenHandles",
+    "test:ci": "jest --ci --runInBand --forceExit",
     "test:coverage": "jest --coverage",
     "test:watch": "jest --watch",
     "test:e2e": "jest tests/e2e --verbose",
