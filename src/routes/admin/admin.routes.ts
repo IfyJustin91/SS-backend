@@ -2,9 +2,7 @@ import { Router } from "express";
 import { DataSource } from "typeorm";
 import { Request, Response, NextFunction } from "express";
 
-import {
-  ipWhitelistMiddleware,
-} from "@/middleware/ip-whitelist.middleware";
+import { ipWhitelistMiddleware } from "@/middleware/ip-whitelist.middleware";
 import { createAuthMiddleware, requireAdmin } from "@/middleware/auth.middleware";
 import { User } from "@/models/User.model";
 import { requireAdminRole } from "@/middleware/require-admin-role.middleware";
@@ -181,7 +179,7 @@ export function createAdminRouter({
   horizonCursorHealth,
   fraudReportService,
   revenueAnomalyService,
-  ipAllowlistService: _ipAllowlistService,
+  ipAllowlistService,
 }: AdminRouterDependencies): Router {
   const router = Router();
 
@@ -270,7 +268,8 @@ export function createAdminRouter({
 
     router.post("/ip-allowlist/preview", (req, res, next) => {
       try {
-        const sourceIps = req.body?.sourceIps ?? [req.ip || req.socket.remoteAddress].filter(Boolean);
+        const sourceIps =
+          req.body?.sourceIps ?? [req.ip || req.socket.remoteAddress].filter(Boolean);
         const result = ipAllowlistService.preview(req.body?.cidrs, sourceIps);
         res.status(200).json({ success: true, data: result });
       } catch (error) {
@@ -293,7 +292,11 @@ export function createAdminRouter({
         const actorId = req.user?.id ?? "admin-key";
         const revisionId = req.body?.revisionId;
         if (revisionId !== undefined && typeof revisionId !== "string") {
-          throw new AppError(400, "'revisionId' must be a string.", "INVALID_IP_ALLOWLIST_REVISION");
+          throw new AppError(
+            400,
+            "'revisionId' must be a string.",
+            "INVALID_IP_ALLOWLIST_REVISION"
+          );
         }
         const revision = await ipAllowlistService.rollback(actorId, revisionId);
         res.status(200).json({ success: true, data: revision });

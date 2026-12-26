@@ -15,7 +15,6 @@ import {
   verifyExportToken,
 } from "../src/services/audit-log-search.service";
 import type { UserAuditLog } from "../src/models/UserAuditLog.model";
-import { AppError } from "../src/utils/http-error";
 
 // ---------------------------------------------------------------------------
 // Helpers
