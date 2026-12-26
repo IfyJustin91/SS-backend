@@ -54,6 +54,14 @@ export type SettlementOutcome = "completed" | "failed";
 const SETTLEMENT_STAGES: SettlementStage[] = ["pending", "in_progress"];
 const SETTLEMENT_OUTCOMES: SettlementOutcome[] = ["completed", "failed"];
 
+interface _SecretRotationMetric {
+  secretName: string;
+  sourceClass: string;
+  secretClass: string;
+  ageDays: number | null;
+  state: "current" | "stale" | "unknown";
+}
+
 class SecondsHistogram {
   private readonly bucketCounts: number[];
   private count = 0;

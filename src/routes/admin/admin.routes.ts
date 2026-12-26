@@ -2,7 +2,9 @@ import { Router } from "express";
 import { DataSource } from "typeorm";
 import { Request, Response, NextFunction } from "express";
 
-import { ipWhitelistMiddleware } from "@/middleware/ip-whitelist.middleware";
+import {
+  ipWhitelistMiddleware,
+} from "@/middleware/ip-whitelist.middleware";
 import { createAuthMiddleware, requireAdmin } from "@/middleware/auth.middleware";
 import { User } from "@/models/User.model";
 import { requireAdminRole } from "@/middleware/require-admin-role.middleware";
@@ -13,6 +15,7 @@ import type { InvestmentService } from "@/services/investment.service";
 import { createAdminInvestmentEligibilityRouter } from "./investment-eligibility.routes";
 import type { InvestorInsightsService } from "@/services/investor-insights.service";
 import type { AdminUserService } from "@/services/admin-user.service";
+import type { AdminIpAllowlistService } from "@/services/admin-ip-allowlist.service";
 import { createAdminUsersRouter } from "./users.routes";
 import { createAdminGovernanceRouter } from "./governance.routes";
 import { DividendCycleFreezeService } from "@/services/dividend-cycle-freeze.service";
@@ -108,6 +111,8 @@ export interface AdminRouterDependencies {
   fraudReportService?: InvoiceFraudReportService;
   /** Optional: enables /revenue-anomalies operator diagnostics (issue #899). */
   revenueAnomalyService?: CreatorRevenueAnomalyService;
+  /** Optional: IP allowlist service for dynamic CIDR management (issue #478). */
+  ipAllowlistService?: AdminIpAllowlistService;
 }
 
 interface ExtensionReviewBody {
@@ -176,6 +181,7 @@ export function createAdminRouter({
   horizonCursorHealth,
   fraudReportService,
   revenueAnomalyService,
+  ipAllowlistService: _ipAllowlistService,
 }: AdminRouterDependencies): Router {
   const router = Router();
 
@@ -244,6 +250,58 @@ export function createAdminRouter({
   router.post("/revoke-kyc", (req, res) => {
     revokeKYC(req, res, dataSource);
   });
+
+  if (ipAllowlistService) {
+    router.get("/ip-allowlist", async (_req, res, next) => {
+      try {
+        res.status(200).json({ success: true, data: await ipAllowlistService.getCurrent() });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    router.get("/ip-allowlist/revisions", async (_req, res, next) => {
+      try {
+        res.status(200).json({ success: true, data: await ipAllowlistService.listRevisions() });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    router.post("/ip-allowlist/preview", (req, res, next) => {
+      try {
+        const sourceIps = req.body?.sourceIps ?? [req.ip || req.socket.remoteAddress].filter(Boolean);
+        const result = ipAllowlistService.preview(req.body?.cidrs, sourceIps);
+        res.status(200).json({ success: true, data: result });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    router.put("/ip-allowlist", async (req: AuthenticatedRequest, res, next) => {
+      try {
+        const actorId = req.user?.id ?? "admin-key";
+        const revision = await ipAllowlistService.update(actorId, req.body?.cidrs);
+        res.status(200).json({ success: true, data: revision });
+      } catch (error) {
+        next(error);
+      }
+    });
+
+    router.post("/ip-allowlist/rollback", async (req: AuthenticatedRequest, res, next) => {
+      try {
+        const actorId = req.user?.id ?? "admin-key";
+        const revisionId = req.body?.revisionId;
+        if (revisionId !== undefined && typeof revisionId !== "string") {
+          throw new AppError(400, "'revisionId' must be a string.", "INVALID_IP_ALLOWLIST_REVISION");
+        }
+        const revision = await ipAllowlistService.rollback(actorId, revisionId);
+        res.status(200).json({ success: true, data: revision });
+      } catch (error) {
+        next(error);
+      }
+    });
+  }
 
   if (investorInsightsService) {
     router.get("/onboarding-bonus/pool-balance", async (_req, res, next) => {

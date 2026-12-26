@@ -84,7 +84,6 @@ function noStoreAuthResponse(): RequestHandler {
   return (_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("X-Frame-Options", "DENY");
     next();
   };
 }
