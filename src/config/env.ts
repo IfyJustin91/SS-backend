@@ -538,7 +538,6 @@ export function getConfig(): AppConfig {
       ),
     },
 
-
     stellar: resolveNetwork(process.env.STELLAR_NETWORK),
 
     sorobanEscrow: {

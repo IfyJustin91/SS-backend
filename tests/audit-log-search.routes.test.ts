@@ -17,6 +17,7 @@ import { createErrorMiddleware } from "../src/middleware/error.middleware";
 import { logger } from "../src/observability/logger";
 import {
   EXPORT_FIELD_ALLOWLIST,
+  SEARCH_FIELD_ALLOWLIST,
 } from "../src/services/audit-log-search.service";
 import type {
   AuditLogRecord,
@@ -99,8 +100,26 @@ describe("GET /audit-logs", () => {
     expect(res.body.meta.hasNextPage).toBe(false);
     expect(res.body.meta.nextCursor).toBeNull();
     expect(res.body.meta.fieldAllowlist).toEqual(
-      expect.arrayContaining([...EXPORT_FIELD_ALLOWLIST]),
+      expect.arrayContaining([...EXPORT_FIELD_ALLOWLIST])
     );
+    expect(res.body.meta.fieldAllowlist).toEqual([...SEARCH_FIELD_ALLOWLIST]);
+  });
+
+  it("echoes the documented search allowlist, not the export one, in meta", async () => {
+    const { app } = buildApp({});
+
+    const res = await request(app).get("/audit-logs");
+
+    expect(res.body.meta.fieldAllowlist).toEqual([...SEARCH_FIELD_ALLOWLIST]);
+  });
+
+  it("forwards appeal and payout actions to the service", async () => {
+    const search = jest.fn().mockResolvedValue({ items: [], limit: 20, nextCursor: null });
+    const { app } = buildApp({ search });
+
+    await request(app).get("/audit-logs?action=appeal_submitted");
+
+    expect(search).toHaveBeenCalledWith(expect.objectContaining({ action: "appeal_submitted" }));
   });
 
   it("UUIDs in search response are redacted (contain ****)", async () => {
@@ -122,24 +141,20 @@ describe("GET /audit-logs", () => {
 
     await request(app).get("/audit-logs?action=suspended");
 
-    expect(search).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "suspended" }),
-    );
+    expect(search).toHaveBeenCalledWith(expect.objectContaining({ action: "suspended" }));
   });
 
   it("forwards from and to filters to the service", async () => {
     const search = jest.fn().mockResolvedValue({ items: [], limit: 20, nextCursor: null });
     const { app } = buildApp({ search });
 
-    await request(app).get(
-      "/audit-logs?from=2024-01-01T00:00:00Z&to=2024-12-31T23:59:59Z",
-    );
+    await request(app).get("/audit-logs?from=2024-01-01T00:00:00Z&to=2024-12-31T23:59:59Z");
 
     expect(search).toHaveBeenCalledWith(
       expect.objectContaining({
         from: expect.any(Date),
         to: expect.any(Date),
-      }),
+      })
     );
   });
 
@@ -172,9 +187,7 @@ describe("GET /audit-logs", () => {
 
   it("propagates service INVALID_FILTER as 400", async () => {
     const { app } = buildApp({
-      search: jest.fn().mockRejectedValue(
-        new AppError(400, "Invalid action.", "INVALID_FILTER"),
-      ),
+      search: jest.fn().mockRejectedValue(new AppError(400, "Invalid action.", "INVALID_FILTER")),
     });
 
     const res = await request(app).get("/audit-logs?action=hacked");
@@ -185,9 +198,7 @@ describe("GET /audit-logs", () => {
 
   it("propagates service INVALID_CURSOR as 400", async () => {
     const { app } = buildApp({
-      search: jest.fn().mockRejectedValue(
-        new AppError(400, "Invalid cursor.", "INVALID_CURSOR"),
-      ),
+      search: jest.fn().mockRejectedValue(new AppError(400, "Invalid cursor.", "INVALID_CURSOR")),
     });
 
     const res = await request(app).get("/audit-logs?cursor=garbage");
@@ -251,17 +262,16 @@ describe("GET /audit-logs/export", () => {
       export: jest.fn().mockResolvedValue([EXPORT_RECORD]),
     });
 
-    const res = await request(app)
-      .get("/audit-logs/export")
-      .set("x-export-token", EXPORT_SECRET);
+    const res = await request(app).get("/audit-logs/export").set("x-export-token", EXPORT_SECRET);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data).toHaveLength(1);
     expect(res.body.meta.count).toBe(1);
     expect(res.body.meta.fieldAllowlist).toEqual(
-      expect.arrayContaining([...EXPORT_FIELD_ALLOWLIST]),
+      expect.arrayContaining([...EXPORT_FIELD_ALLOWLIST])
     );
+    expect(res.body.meta.fieldAllowlist).toEqual([...EXPORT_FIELD_ALLOWLIST]);
   });
 
   it("export records contain full UUIDs (not redacted)", async () => {
@@ -269,9 +279,7 @@ describe("GET /audit-logs/export", () => {
       export: jest.fn().mockResolvedValue([EXPORT_RECORD]),
     });
 
-    const res = await request(app)
-      .get("/audit-logs/export")
-      .set("x-export-token", EXPORT_SECRET);
+    const res = await request(app).get("/audit-logs/export").set("x-export-token", EXPORT_SECRET);
 
     const item = res.body.data[0];
     expect(item.id).toBe("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
@@ -291,9 +299,7 @@ describe("GET /audit-logs/export", () => {
   it("returns 403 EXPORT_FORBIDDEN when x-export-token is incorrect", async () => {
     const { app } = buildApp({ export: jest.fn() });
 
-    const res = await request(app)
-      .get("/audit-logs/export")
-      .set("x-export-token", "wrong-secret");
+    const res = await request(app).get("/audit-logs/export").set("x-export-token", "wrong-secret");
 
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe("EXPORT_FORBIDDEN");
@@ -307,9 +313,7 @@ describe("GET /audit-logs/export", () => {
       .get("/audit-logs/export?action=unsuspended")
       .set("x-export-token", EXPORT_SECRET);
 
-    expect(exportFn).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "unsuspended" }),
-    );
+    expect(exportFn).toHaveBeenCalledWith(expect.objectContaining({ action: "unsuspended" }));
   });
 
   it("forwards from/to filters to the export service", async () => {
@@ -320,9 +324,7 @@ describe("GET /audit-logs/export", () => {
       .get("/audit-logs/export?from=2024-01-01T00:00:00Z")
       .set("x-export-token", EXPORT_SECRET);
 
-    expect(exportFn).toHaveBeenCalledWith(
-      expect.objectContaining({ from: expect.any(Date) }),
-    );
+    expect(exportFn).toHaveBeenCalledWith(expect.objectContaining({ from: expect.any(Date) }));
   });
 
   it("returns 400 INVALID_DATE for a malformed to value", async () => {
@@ -343,9 +345,7 @@ describe("GET /audit-logs/export", () => {
     }));
     const { app } = buildApp({ export: jest.fn().mockResolvedValue(rows) });
 
-    const res = await request(app)
-      .get("/audit-logs/export")
-      .set("x-export-token", EXPORT_SECRET);
+    const res = await request(app).get("/audit-logs/export").set("x-export-token", EXPORT_SECRET);
 
     expect(res.body.meta.count).toBe(3);
   });
@@ -353,9 +353,7 @@ describe("GET /audit-logs/export", () => {
   it("export fieldAllowlist in meta does not include ip or secrets", async () => {
     const { app } = buildApp({ export: jest.fn().mockResolvedValue([]) });
 
-    const res = await request(app)
-      .get("/audit-logs/export")
-      .set("x-export-token", EXPORT_SECRET);
+    const res = await request(app).get("/audit-logs/export").set("x-export-token", EXPORT_SECRET);
 
     const allowlist: string[] = res.body.meta.fieldAllowlist;
     expect(allowlist).not.toContain("ip");
@@ -372,9 +370,7 @@ describe("GET /audit-logs/export", () => {
       export: jest.fn().mockResolvedValue([EXPORT_RECORD]),
     });
 
-    const res = await request(app)
-      .get("/audit-logs/export")
-      .set("x-export-token", EXPORT_SECRET);
+    const res = await request(app).get("/audit-logs/export").set("x-export-token", EXPORT_SECRET);
     // No x-admin-key set — the export gate is separate.
     expect(res.status).toBe(200);
   });

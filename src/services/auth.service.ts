@@ -995,7 +995,6 @@ class TypeOrmChallengeRepository implements ChallengeRepositoryContract {
     return qb.getCount();
   }
 
-
   async supersedeActive(stellarAddress: string, at: Date): Promise<number> {
     const result = await this.repository.update(
       {

@@ -4,12 +4,15 @@
  */
 import {
   AuditLogSearchService,
-  redactUuid,
-  truncateReason,
-  verifyExportToken,
+  AUDIT_ACTIONS,
   AUDIT_SEARCH_DEFAULT_LIMIT,
   AUDIT_SEARCH_MAX_LIMIT,
   AUDIT_EXPORT_MAX_ROWS,
+  SEARCH_FIELD_ALLOWLIST,
+  EXPORT_FIELD_ALLOWLIST,
+  redactUuid,
+  truncateReason,
+  verifyExportToken,
 } from "../src/services/audit-log-search.service";
 import type { UserAuditLog } from "../src/models/UserAuditLog.model";
 import { AppError } from "../src/utils/http-error";
@@ -130,6 +133,66 @@ describe("verifyExportToken", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Filter allowlist
+// ---------------------------------------------------------------------------
+
+describe("AUDIT_ACTIONS filter allowlist", () => {
+  it("covers every action the audit trail can record", () => {
+    expect([...AUDIT_ACTIONS]).toEqual([
+      "role_updated",
+      "suspended",
+      "unsuspended",
+      "appeal_submitted",
+      "appeal_under_review",
+      "appeal_approved",
+      "appeal_rejected",
+      "payout_address_requested",
+      "payout_address_approval",
+      "payout_address_approved",
+      "payout_address_revoked",
+      "payout_address_expired",
+    ]);
+  });
+
+  it("accepts appeal and payout address actions as filters", async () => {
+    const ds = buildMockDataSource([]) as any;
+    const svc = new AuditLogSearchService(ds);
+
+    await svc.search({ action: "appeal_approved" });
+    await svc.export({ action: "payout_address_revoked" });
+
+    expect(ds._qb.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining("action"),
+      expect.objectContaining({ action: "appeal_approved" })
+    );
+    expect(ds._qb.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining("action"),
+      expect.objectContaining({ action: "payout_address_revoked" })
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Field allowlists
+// ---------------------------------------------------------------------------
+
+describe("field allowlists", () => {
+  it("search and export allowlists never include identifiers beyond UUIDs or any secret-ish field", () => {
+    for (const field of [...SEARCH_FIELD_ALLOWLIST, ...EXPORT_FIELD_ALLOWLIST]) {
+      expect([
+        "password",
+        "secret",
+        "token",
+        "ip",
+        "ipAddress",
+        "wallet",
+        "documentId",
+      ]).not.toContain(field);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // AuditLogSearchService — search
 // ---------------------------------------------------------------------------
 
@@ -172,7 +235,7 @@ describe("AuditLogSearchService.search", () => {
       makeRow({
         id: `aaaa000${i}-bbbb-cccc-dddd-eeeeeeeeeeee`,
         createdAt: new Date(`2024-01-${String(i + 1).padStart(2, "0")}T10:00:00.000Z`),
-      }),
+      })
     );
     const ds = buildMockDataSource(rows) as any;
     const svc = new AuditLogSearchService(ds);
@@ -197,9 +260,9 @@ describe("AuditLogSearchService.search", () => {
     const ds = buildMockDataSource([]) as any;
     const svc = new AuditLogSearchService(ds);
 
-    await expect(
-      svc.search({ action: "hacked" as any }),
-    ).rejects.toMatchObject({ code: "INVALID_FILTER" });
+    await expect(svc.search({ action: "hacked" as any })).rejects.toMatchObject({
+      code: "INVALID_FILTER",
+    });
   });
 
   it("throws INVALID_CURSOR for a malformed cursor", async () => {
@@ -219,7 +282,7 @@ describe("AuditLogSearchService.search", () => {
 
     expect(ds._qb.andWhere).toHaveBeenCalledWith(
       expect.stringContaining("action"),
-      expect.objectContaining({ action: "suspended" }),
+      expect.objectContaining({ action: "suspended" })
     );
   });
 
@@ -232,7 +295,7 @@ describe("AuditLogSearchService.search", () => {
 
     expect(ds._qb.andWhere).toHaveBeenCalledWith(
       expect.stringContaining("from"),
-      expect.objectContaining({ from }),
+      expect.objectContaining({ from })
     );
   });
 
@@ -245,7 +308,7 @@ describe("AuditLogSearchService.search", () => {
 
     expect(ds._qb.andWhere).toHaveBeenCalledWith(
       expect.stringContaining("to"),
-      expect.objectContaining({ to }),
+      expect.objectContaining({ to })
     );
   });
 

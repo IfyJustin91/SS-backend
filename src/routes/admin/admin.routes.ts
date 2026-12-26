@@ -489,7 +489,7 @@ export function createAdminRouter({
   // ---- Audit log search and export (issue #909) ----
   router.use(
     "/audit-logs",
-    lazyRouter(() => createAuditLogsRouter(createAuditLogSearchService(dataSource))),
+    lazyRouter(() => createAuditLogsRouter(createAuditLogSearchService(dataSource)))
   );
 
   return router;

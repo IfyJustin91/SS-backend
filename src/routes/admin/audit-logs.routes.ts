@@ -3,6 +3,7 @@ import { AppError } from "@/utils/http-error";
 import {
   AUDIT_SEARCH_MAX_LIMIT,
   EXPORT_FIELD_ALLOWLIST,
+  SEARCH_FIELD_ALLOWLIST,
   verifyExportToken,
   type AuditLogSearchInput,
   type AuditLogExportInput,
@@ -30,7 +31,7 @@ function parseLimit(raw: unknown): number | undefined {
     throw new AppError(
       400,
       `limit must be an integer between 1 and ${AUDIT_SEARCH_MAX_LIMIT}.`,
-      "INVALID_LIMIT",
+      "INVALID_LIMIT"
     );
   }
   return n;
@@ -58,23 +59,25 @@ function parseExportQuery(query: Request["query"]): AuditLogExportInput {
 // Router factory
 // ---------------------------------------------------------------------------
 
-export function createAuditLogsRouter(
-  auditLogSearchService: AuditLogSearchService,
-): Router {
+export function createAuditLogsRouter(auditLogSearchService: AuditLogSearchService): Router {
   const router = Router();
 
   /**
    * GET /admin/audit-logs
    *
-   * Paginated search over audit events. Accepts the following query params:
-   *   - action  (string, optional) — one of "role_updated", "suspended", "unsuspended"
+   * Paginated, privacy-preserving search over audit events. Accepts only these
+   * query parameters; every other parameter is ignored:
+   *   - action  (string, optional) — one of the values in AUDIT_ACTIONS
+   *     (role_updated, suspended, unsuspended, appeal_*, payout_address_*)
    *   - from    (ISO 8601, optional) — inclusive lower bound on createdAt
    *   - to      (ISO 8601, optional) — inclusive upper bound on createdAt
    *   - cursor  (string, optional)   — opaque pagination cursor from a previous response
    *   - limit   (integer, optional)  — page size, 1–100, default 20
    *
-   * UUIDs in the response are redacted to their first 8 hex characters.
-   * Raw IPs are never stored in the audit log and therefore never appear here.
+   * Records are normalized to the SEARCH_FIELD_ALLOWLIST: UUIDs are redacted
+   * to their first 8 hex characters and free-text reasons are truncated, so
+   * neither wallet nor document identifiers nor raw IPs are ever returned.
+   * The allowlist itself is echoed in `meta.fieldAllowlist` on every response.
    */
   router.get("/", async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -87,7 +90,7 @@ export function createAuditLogsRouter(
           limit: result.limit,
           hasNextPage: result.nextCursor !== null,
           nextCursor: result.nextCursor,
-          fieldAllowlist: [...EXPORT_FIELD_ALLOWLIST],
+          fieldAllowlist: [...SEARCH_FIELD_ALLOWLIST],
         },
       });
     } catch (error) {
@@ -98,11 +101,12 @@ export function createAuditLogsRouter(
   /**
    * GET /admin/audit-logs/export
    *
-   * Exports up to 1 000 audit log rows with full identifiers. Requires the
-   * caller to supply a valid `x-export-token` header whose value matches the
-   * `AUDIT_EXPORT_SECRET` environment variable. This gate is intentionally
-   * separate from the ordinary admin JWT so that read-only audit search and
-   * privileged bulk export require distinct credentials.
+   * Exports up to AUDIT_EXPORT_MAX_ROWS audit log rows with full identifiers.
+   * Requires the caller to supply a valid `x-export-token` header whose value
+   * matches the `AUDIT_EXPORT_SECRET` environment variable, compared in
+   * constant time. This gate is intentionally separate from the ordinary
+   * admin JWT so that read-only audit search and privileged bulk export
+   * require distinct credentials.
    *
    * Accepts the same `action`, `from` and `to` filters as the search endpoint.
    * The response body documents the `EXPORT_FIELD_ALLOWLIST` so consumers know
@@ -117,7 +121,7 @@ export function createAuditLogsRouter(
         throw new AppError(
           403,
           "A valid x-export-token header is required for audit log export.",
-          "EXPORT_FORBIDDEN",
+          "EXPORT_FORBIDDEN"
         );
       }
 

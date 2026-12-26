@@ -10,7 +10,8 @@ import {
   type InvoiceStateMachine,
   type InvoiceTransition,
 } from "../lib/invoice-state-machine";
-import type { SettleInvoiceInput, SettleInvoiceResult } from "../services/settlement.service";import type { AppLogger } from "../observability/logger";
+import type { SettleInvoiceInput, SettleInvoiceResult } from "../services/settlement.service";
+import type { AppLogger } from "../observability/logger";
 import {
   recordPendingSettlementBacklog,
   recordSettlementQueueLatency,
@@ -126,7 +127,8 @@ export class InvoiceMaturityWorker {
     void this.scheduleTick();
     this.intervalHandle = this.setIntervalFn(() => {
       void this.scheduleTick();
-    }, this.deps.config.intervalMs);  }
+    }, this.deps.config.intervalMs);
+  }
 
   async stop(): Promise<void> {
     if (this.intervalHandle) {
@@ -159,6 +161,7 @@ export class InvoiceMaturityWorker {
         this.deps.config.batchSize
       );
       result.detected = invoices.map((invoice) => invoice.id);
+
       const now = Date.now();
       const oldestDueAt = invoices[0]?.dueDate?.getTime();
       recordPendingSettlementBacklog({
@@ -181,7 +184,8 @@ export class InvoiceMaturityWorker {
             run_id: result.runId,
             invoice_id: invoice.id,
             invoice_status: invoice.status,
-            error: error instanceof Error ? error.message : "Unknown error",          });
+            error: error instanceof Error ? error.message : "Unknown error",
+          });
         }
       }
     } catch (error) {
@@ -309,7 +313,8 @@ class TypeOrmMaturedInvoiceRepository implements MaturedInvoiceRepository {
           context: { reason: "Not fully funded by maturity date." },
         }
       );
-    });  }
+    });
+  }
 }
 
 export function createInvoiceMaturityWorker(
@@ -328,7 +333,6 @@ export function createInvoiceMaturityWorker(
     events,
     config,
     logger,
-  });}
     isMaintenanceMode,
   });
 }

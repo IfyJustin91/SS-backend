@@ -54,8 +54,7 @@ export const EXPORT_FIELD_ALLOWLIST = [
 // UUID redaction
 // ---------------------------------------------------------------------------
 
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Replaces the last 28 characters of a UUID with asterisks, leaving only the
@@ -136,11 +135,27 @@ export interface AuditLogExportInput {
 // Helpers
 // ---------------------------------------------------------------------------
 
-const VALID_ACTIONS = new Set<string>([
+/**
+ * Every `UserAuditAction` the audit trail can contain. The filter allowlist is
+ * derived from this list so a newly written action becomes searchable the
+ * moment the model learns about it, while any other value stays rejected.
+ */
+export const AUDIT_ACTIONS: readonly UserAuditAction[] = [
   "role_updated",
   "suspended",
   "unsuspended",
-]);
+  "appeal_submitted",
+  "appeal_under_review",
+  "appeal_approved",
+  "appeal_rejected",
+  "payout_address_requested",
+  "payout_address_approval",
+  "payout_address_approved",
+  "payout_address_revoked",
+  "payout_address_expired",
+];
+
+const VALID_ACTIONS = new Set<string>(AUDIT_ACTIONS);
 
 function toRecord(row: UserAuditLog): AuditLogRecord {
   return {
@@ -184,14 +199,14 @@ export class AuditLogSearchService {
   async search(input: AuditLogSearchInput): Promise<AuditLogSearchResult> {
     const pageSize = Math.min(
       Math.max(input.limit ?? AUDIT_SEARCH_DEFAULT_LIMIT, 1),
-      AUDIT_SEARCH_MAX_LIMIT,
+      AUDIT_SEARCH_MAX_LIMIT
     );
 
     if (input.action !== undefined && !VALID_ACTIONS.has(input.action)) {
       throw new AppError(
         400,
         `Invalid action filter. Allowed values: ${[...VALID_ACTIONS].join(", ")}.`,
-        "INVALID_FILTER",
+        "INVALID_FILTER"
       );
     }
 
@@ -220,7 +235,7 @@ export class AuditLogSearchService {
       }
       qb.andWhere(
         "(log.createdAt < :createdAt OR (log.createdAt = :createdAt AND log.id < :id))",
-        decoded,
+        decoded
       );
     }
 
@@ -231,8 +246,7 @@ export class AuditLogSearchService {
     return {
       items: page.map(toRecord),
       limit: pageSize,
-      nextCursor:
-        rows.length > pageSize && last ? encodeCursor(last.createdAt, last.id) : null,
+      nextCursor: rows.length > pageSize && last ? encodeCursor(last.createdAt, last.id) : null,
     };
   }
 
@@ -248,7 +262,7 @@ export class AuditLogSearchService {
       throw new AppError(
         400,
         `Invalid action filter. Allowed values: ${[...VALID_ACTIONS].join(", ")}.`,
-        "INVALID_FILTER",
+        "INVALID_FILTER"
       );
     }
 
@@ -285,10 +299,7 @@ export class AuditLogSearchService {
  *
  * The secret is never logged or included in a response body.
  */
-export function verifyExportToken(
-  token: string | undefined,
-  secret: string | undefined,
-): boolean {
+export function verifyExportToken(token: string | undefined, secret: string | undefined): boolean {
   if (!token || !secret) return false;
   // Constant-time comparison via HMAC to prevent timing attacks.
   const expected = createHash("sha256").update(secret).digest();
@@ -305,8 +316,6 @@ export function verifyExportToken(
 // Factory
 // ---------------------------------------------------------------------------
 
-export function createAuditLogSearchService(
-  dataSource: DataSource,
-): AuditLogSearchService {
+export function createAuditLogSearchService(dataSource: DataSource): AuditLogSearchService {
   return new AuditLogSearchService(dataSource);
 }

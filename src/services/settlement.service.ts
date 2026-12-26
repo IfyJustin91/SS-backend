@@ -34,7 +34,8 @@ import {
 } from "../lib/settlement-events";
 import type { PaymentDistributorContractService } from "./stellar/payment-distributor-contract.service";
 import type { NotificationService } from "./notification.service";
-import type { IssuerReputationService } from "./issuer-reputation.service";import {
+import type { IssuerReputationService } from "./issuer-reputation.service";
+import {
   recordSettlementCompleted,
   recordSettlementFailed,
   recordSettlementStarted,
@@ -73,6 +74,7 @@ export function isSystemSettlementActor(actorWallet: string | null | undefined):
     actorWallet === SYSTEM_SETTLEMENT_ACTOR || actorWallet.startsWith(`${SYSTEM_SETTLEMENT_ACTOR}:`)
   );
 }
+
 export interface SettleInvoiceInput {
   invoiceId: string;
   proceeds: string;
@@ -785,26 +787,6 @@ export class SettlementService {
       );
     }
 
-    return this.dataSource.transaction(async (manager: EntityManager) => {
-      let invoice: Invoice | null;
-      try {
-        invoice = await manager
-          .createQueryBuilder(Invoice, "invoice")
-          .setLock("pessimistic_write")
-          .where("invoice.id = :id", { id: input.invoiceId })
-          .getOne();
-      } catch {
-        invoice = await manager.findOne(Invoice, { where: { id: input.invoiceId } });
-      }
-      if (!invoice) {
-        throw new ServiceError("INVOICE_NOT_FOUND", "Invoice not found", 404);
-      }
-      if (input.sellerId && invoice.sellerId && invoice.sellerId !== input.sellerId) {
-        throw new ServiceError("FORBIDDEN", "Only the seller can settle this invoice", 403);
-      }
-      if (input.actorWallet && invoice.sellerId) {
-        const seller = await manager.findOne(User, { where: { id: invoice.sellerId } });
-        if (seller?.stellarAddress && seller.stellarAddress !== input.actorWallet) {
     return instrumentedTransaction(
       this.dataSource,
       "settlement_prepare_intent",
