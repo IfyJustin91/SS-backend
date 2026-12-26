@@ -169,11 +169,12 @@ export class IssuerAnalyticsService {
     let totalCapitalRaised = new Decimal(0);
     const fundingDurations: number[] = [];
     const investorsByPeriod = new Map<string, Set<string>>();
-    let settledInvoiceCount = 0;
-    let onTimeInvoiceCount = 0;
+    let _settledInvoiceCount = 0;
+    let _onTimeInvoiceCount = 0;
     let cursorId: string | undefined;
+    const allInvoices: Invoice[] = [];
 
-    while (true) {
+    for (;;) {
       const invoiceQuery = invoiceRepo
         .createQueryBuilder("invoice")
         .where("invoice.seller_id = :issuerId", { issuerId });
@@ -192,6 +193,7 @@ export class IssuerAnalyticsService {
           .getMany(),
       );
       if (invoices.length === 0) break;
+      allInvoices.push(...invoices);
 
       const invoiceIds = invoices.map((invoice) => invoice.id);
       const investmentsByInvoice = new Map<string, Date>();
@@ -233,24 +235,13 @@ export class IssuerAnalyticsService {
           if (fundedAt) fundingDurations.push(daysBetween(invoice.createdAt, fundedAt));
         }
         if (invoice.status === InvoiceStatus.SETTLED) {
-          settledInvoiceCount++;
+          _settledInvoiceCount++;
           const dueDate = new Date(invoice.dueDate);
           if (invoice.updatedAt.getTime() <= dueDate.getTime() + 24 * 60 * 60 * 1000 - 1) {
-            onTimeInvoiceCount++;
+            _onTimeInvoiceCount++;
           }
         }
       }
-      const backing = investments.filter(
-        (investment) =>
-          investment.invoiceId === invoice.id && CAPITAL_RAISED_STATUSES.includes(investment.status)
-      );
-      if (backing.length === 0) continue;
-
-      const fundedAt = backing.reduce(
-        (latest, investment) => (investment.createdAt > latest ? investment.createdAt : latest),
-        backing[0]!.createdAt
-      );
-      fundingDurations.push(daysBetween(invoice.createdAt, fundedAt));
     }
 
     const avgDaysToFullFunding =
@@ -261,7 +252,7 @@ export class IssuerAnalyticsService {
         : null;
 
     // ---- on-time repayment rate ----
-    const settledInvoices = invoices.filter((invoice) => invoice.status === InvoiceStatus.SETTLED);
+    const settledInvoices = allInvoices.filter((invoice) => invoice.status === InvoiceStatus.SETTLED);
     let onTimeRepaymentRate: number | null = null;
     if (settledInvoices.length > 0) {
       const onTime = settledInvoices.filter((invoice) => {

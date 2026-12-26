@@ -76,7 +76,7 @@ export const SUBSCRIPTION_EVENTS = {
   keyHoldingChanged: "key_holding_changed",
 } as const;
 
-const SUBSCRIPTION_HOLDING_CHANGED_ARRAY_LAYOUT = {
+const _SUBSCRIPTION_HOLDING_CHANGED_ARRAY_LAYOUT = {
   keyId: 0,
 } as const;
 

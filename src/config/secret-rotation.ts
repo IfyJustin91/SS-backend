@@ -80,7 +80,7 @@ export function getSecretRotationStatuses(
   maxAgeDays = 90,
   now: Date = new Date()
 ): SecretRotationStatus[] {
-  return ROTATABLE_SECRETS.flatMap(({ name, secretClass }) => {
+  return ROTATABLE_SECRETS.flatMap(({ name, secretClass }: { name: string; secretClass: SecretClass }): SecretRotationStatus[] => {
     if (!env[name]?.trim()) return [];
 
     const rotatedAt = env[`${name}_ROTATED_AT`]?.trim();
